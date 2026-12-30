@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>潮汐拾光 · 3D 小游戏（Three.js）</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 渲染画布容器 -->
+  <div id="scene-container"></div>
+
+  <!-- 顶部 HUD：分数、倒计时、生命 -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-item"><span class="hud-label">分数</span><span id="score-value" class="hud-value">0</span></div>
+    <div class="hud-item"><span class="hud-label">剩余时间</span><span id="time-value" class="hud-value">60s</span></div>
+    <div class="hud-item"><span class="hud-label">生命</span><span id="life-value" class="hud-value">♥ ♥ ♥</span></div>
+  </div>
+
+  <!-- 操作提示条 -->
+  <div id="controls-tip" class="controls-tip hidden">
+    WASD / 方向键移动光球　·　鼠标拖拽旋转视角　·　滚轮缩放
+  </div>
+
+  <!-- 开始界面 -->
+  <div id="start-screen" class="overlay">
+    <div class="panel">
+      <div class="eyebrow">INTERACTIVE PROGRAMMING · HW 02 · THREE.JS</div>
+      <h1>潮汐拾光</h1>
+      <div class="en">TIDE COLLECTOR</div>
+      <p class="desc">
+        在潮汐之岛上驾驭光球，收集漂浮的<span class="hl-teal">青色光珠</span>得分，
+        避开游荡的<span class="hl-coral">赤色暗礁</span>。60 秒内尽可能拿高分！
+      </p>
+      <div class="rules">
+        <div><b>收集光珠</b> +10 分</div>
+        <div><b>撞上暗礁</b> -20 分 / -1 生命</div>
+        <div><b>生命</b> 3 点，耗尽或时间到即结束</div>
+      </div>
+      <button id="start-btn" class="btn">开始游戏</button>
+      <div class="hint">WASD / 方向键移动 · 鼠标拖拽旋转视角 · 滚轮缩放</div>
+    </div>
+  </div>
+
+  <!-- 结束界面 -->
+  <div id="end-screen" class="overlay hidden">
+    <div class="panel">
+      <div class="eyebrow">GAME OVER</div>
+      <h1 id="end-title">本局结束</h1>
+      <div id="end-reason" class="desc"></div>
+      <div class="final-score">
+        <span class="hud-label">最终得分</span>
+        <span id="final-score-value" class="big-number">0</span>
+      </div>
+      <button id="restart-btn" class="btn">再来一局</button>
+    </div>
+  </div>
+
+  <!-- 本地 Three.js（UMD，双击 index.html 即可运行，无需服务器） -->
+  <script src="vendor/three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
