@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>作业二 · ORDNUNG 3D：秩序收集 | Three.js</title>
+  <style>
+    :root { --paper:#F5F2EB; --ink:#141414; --red:#D21E1E; --blue:#1E50A0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--paper); color: var(--ink);
+      font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    #scene { position: fixed; inset: 0; }
+    /* 顶部计分板 */
+    #hud { position: fixed; top: 20px; left: 20px; right: 20px; display: flex;
+      justify-content: space-between; pointer-events: none; z-index: 10; }
+    .pill { background: rgba(245,242,235,.92); border: 1px solid var(--ink);
+      padding: 10px 16px; font-size: 14px; letter-spacing: .06em; }
+    .pill b { color: var(--red); font-size: 18px; margin-left: 6px; }
+    #hint { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: rgba(20,20,20,.85); color: #F5F2EB; padding: 8px 16px;
+      font-size: 12px; letter-spacing: .05em; border-radius: 2px; z-index: 10; }
+    /* 开始 / 结束遮罩 */
+    #overlay { position: fixed; inset: 0; display: flex; align-items: center;
+      justify-content: center; background: rgba(245,242,235,.88); z-index: 20; }
+    .panel { background: #fff; border: 2px solid var(--ink); padding: 36px 40px;
+      max-width: 420px; text-align: center; box-shadow: 10px 10px 0 var(--red); }
+    .panel .kicker { font-size: 12px; letter-spacing: .16em; color: var(--red); }
+    .panel h1 { font-size: 2rem; margin: 12px 0; letter-spacing: .04em; }
+    .panel p { color: #555; line-height: 1.8; font-size: .94rem; margin: 0 0 24px; }
+    .panel button { background: var(--blue); color: #fff; border: none;
+      padding: 12px 28px; font-size: 1rem; letter-spacing: .08em; cursor: pointer; }
+    .panel button:hover { background: var(--ink); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <div id="hud">
+    <div class="pill">收集 <b id="score">0</b> / <span id="target">8</span></div>
+    <div class="pill">剩余 <b id="time">30</b>s</div>
+  </div>
+  <div id="hint">WASD / 方向键 移动小球 · 鼠标拖拽旋转视角 · 吃光朱红方块</div>
+
+  <div id="overlay">
+    <div class="panel">
+      <div class="kicker">IP-02 · THREE.JS</div>
+      <h1>ORDNUNG 3D</h1>
+      <p id="panel-desc">在 30 秒内操控群青小球，收集 8 个悬浮的朱红秩序方块。<br>
+        用 <b>WASD / 方向键</b> 移动，<b>鼠标拖拽</b> 旋转视角。<br>
+        收集满即获胜，时间到未集齐则失败。</p>
+      <button id="start-btn">开始游戏</button>
+    </div>
+  </div>
+
+  <script src="three.min.js"></script>
+  <script src="OrbitControls.js"></script>
+  <script>
+    // ============================================================
+    // 作业二 · 互动艺术与电子媒介｜Three.js 3D 小游戏「秩序收集」
+    // 视觉语言沿用作业一 ORDNUNG：米白 / 墨黑 / 朱红 / 群青
+    // 结构分块：① 参数配置 ② 场景/相机/渲染器 ③ 光照 ④ 物体创建
+    //           ⑤ 游戏逻辑 ⑥ 输入 ⑦ 渲染循环
+    // ============================================================
+
+    // ---------- ① 参数配置（集中顶部，方便修改）----------
+    const CONFIG = {
+      colors: {
+        paper: 0xF5F2EB,
+        ink:   0x141414,
+        red:   0xD21E1E,
+        blue:  0x1E50A0
+      },
+      arenaSize: 16,          // 平台边长
+      wallHeight: 0.9,        // 围栏高度
+      playerRadius: 0.55,     // 玩家球半径
+      playerSpeed: 0.22,      // 玩家加速度
+      playerMaxSpeed: 0.24,   // 玩家最大速度
+      friction: 0.88,         // 摩擦系数（减速）
+      pickupRadius: 0.95,     // 收集判定距离
+      pickupCount: 4,         // 场上同时存在的收集物数量
+      targetScore: 8,         // 获胜所需收集数
+      roundSeconds: 30,       // 每局时长（秒）
+      camDistance: 20         // 相机初始距离
+    };
+
+    // ---------- ② 场景 / 相机 / 渲染器 ----------
+    const container = document.getElementById('scene');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(CONFIG.colors.paper);
+    scene.fog = new THREE.Fog(CONFIG.colors.paper, 24, 46);
+
+    const camera = new THREE.PerspectiveCamera(
+      45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(CONFIG.camDistance, CONFIG.camDistance * 0.75, CONFIG.camDistance);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // 限制像素比，保证帧率
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // 轨道控制：鼠标拖拽旋转视角（作业要求「相机可以动」）
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = false;
+    controls.minDistance = 12;
+    controls.maxDistance = 32;
+    controls.maxPolarAngle = Math.PI / 2.15; // 防止钻到地面以下
+    controls.target.set(0, 0.5, 0);
+
+    // ---------- ③ 光照 ----------
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65)); // 柔和环境光
+
+    const sunLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    sunLight.position.set(12, 20, 10);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.camera.left = -14;
+    sunLight.shadow.camera.right = 14;
+    sunLight.shadow.camera.top = 14;
+    sunLight.shadow.camera.bottom = -14;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.PointLight(CONFIG.colors.red, 0.6, 30);
+    rimLight.position.set(-10, 8, -10);
+    scene.add(rimLight);
+
+    // ---------- ④ 物体创建 ----------
+    // 地面平台：带材质与阴影
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0xEAE4D8, roughness: 0.9, metalness: 0.05
+    });
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(CONFIG.arenaSize, CONFIG.arenaSize), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // 四周墨黑围栏：让场景像「一个舞台」而非散落方块
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: CONFIG.colors.ink, roughness: 0.55, metalness: 0.2
+    });
+    const half = CONFIG.arenaSize / 2;
+    const wallThickness = 0.4;
+    const wallSpecs = [
+      { w: CONFIG.arenaSize, d: wallThickness, x: 0, z: -half },
+      { w: CONFIG.arenaSize, d: wallThickness, x: 0, z:  half },
+      { w: wallThickness, d: CONFIG.arenaSize, x: -half, z: 0 },
+      { w: wallThickness, d: CONFIG.arenaSize, x:  half, z: 0 }
+    ];
+    wallSpecs.forEach(function (spec) {
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(spec.w, CONFIG.wallHeight, spec.d), wallMat);
+      wall.position.set(spec.x, CONFIG.wallHeight / 2, spec.z);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      scene.add(wall);
+    });
+
+    // 四角装饰立柱（包豪斯构成感，带金属材质）
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: CONFIG.colors.blue, roughness: 0.35, metalness: 0.55
+    });
+    [[-half,-half],[half,-half],[-half,half],[half,half]].forEach(function (p) {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 2.4, 24), pillarMat);
+      pillar.position.set(p[0], 1.2, p[1]);
+      pillar.castShadow = true;
+      scene.add(pillar);
+    });
+
+    // 玩家：群青金属小球
+    const playerMat = new THREE.MeshStandardMaterial({
+      color: CONFIG.colors.blue, roughness: 0.25, metalness: 0.6
+    });
+    const player = new THREE.Mesh(
+      new THREE.SphereGeometry(CONFIG.playerRadius, 32, 32), playerMat);
+    player.castShadow = true;
+    scene.add(player);
+
+    // 地面上的玩家投影标记（强化位置感）
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: CONFIG.colors.ink, transparent: true, opacity: 0.18
+    });
+    const playerMarker = new THREE.Mesh(new THREE.CircleGeometry(0.7, 32), markerMat);
+    playerMarker.rotation.x = -Math.PI / 2;
+    playerMarker.position.y = 0.02;
+    scene.add(playerMarker);
+
+    // 收集物数组：朱红八面体，悬浮自转，带自发光
+    const pickups = [];
+    const pickupGeo = new THREE.OctahedronGeometry(0.48, 0);
+    const pickupMat = new THREE.MeshStandardMaterial({
+      color: CONFIG.colors.red, roughness: 0.3, metalness: 0.35,
+      emissive: CONFIG.colors.red, emissiveIntensity: 0.25
+    });
+    function spawnPickup(item) {
+      const margin = half - 1.4;
+      let x, z;
+      // 避免刷在玩家脚边
+      do {
+        x = (Math.random() * 2 - 1) * margin;
+        z = (Math.random() * 2 - 1) * margin;
+      } while (Math.hypot(x - player.position.x, z - player.position.z) < 2.5);
+      item.position.set(x, 0.85, z);
+      item.rotation.y = Math.random() * Math.PI * 2;
+      item.visible = true;
+    }
+    for (let i = 0; i < CONFIG.pickupCount; i++) {
+      const item = new THREE.Mesh(pickupGeo, pickupMat);
+      item.castShadow = true;
+      scene.add(item);
+      spawnPickup(item);
+      pickups.push(item);
+    }
+
+    // ---------- ⑤ 游戏逻辑 ----------
+    const STATE = { READY: 'ready', PLAYING: 'playing', WON: 'won', LOST: 'lost' };
+    let gameState = STATE.READY;
+    let score = 0;
+    let timeLeft = CONFIG.roundSeconds;
+    const velocity = new THREE.Vector3();
+
+    const ui = {
+      score: document.getElementById('score'),
+      target: document.getElementById('target'),
+      time: document.getElementById('time'),
+      overlay: document.getElementById('overlay'),
+      panelDesc: document.getElementById('panel-desc'),
+      startBtn: document.getElementById('start-btn')
+    };
+    ui.target.textContent = CONFIG.targetScore;
+
+    function resetGame() {
+      score = 0;
+      timeLeft = CONFIG.roundSeconds;
+      velocity.set(0, 0, 0);
+      player.position.set(0, CONFIG.playerRadius, 0);
+      playerMarker.position.set(0, 0.02, 0);
+      pickups.forEach(spawnPickup);
+      updateHud();
+    }
+
+    function updateHud() {
+      ui.score.textContent = score;
+      ui.time.textContent = Math.max(0, Math.ceil(timeLeft));
+    }
+
+    function startGame() {
+      resetGame();
+      gameState = STATE.PLAYING;
+      ui.overlay.classList.add('hidden');
+    }
+
+    function endGame(won) {
+      gameState = won ? STATE.WON : STATE.LOST;
+      ui.panelDesc.innerHTML = won
+        ? '秩序已归位。你在 ' + CONFIG.roundSeconds + ' 秒内集齐了全部 ' +
+          CONFIG.targetScore + ' 个方块，获胜！'
+        : '时间到，共收集 ' + score + ' / ' + CONFIG.targetScore +
+          ' 个方块。再试一次，把节奏找回来。';
+      ui.startBtn.textContent = '再来一局';
+      ui.overlay.classList.remove('hidden');
+    }
+
+    ui.startBtn.addEventListener('click', startGame);
+
+    // ---------- ⑥ 输入：WASD / 方向键 ----------
+    const keys = Object.create(null);
+    window.addEventListener('keydown', function (e) {
+      const k = e.key.toLowerCase();
+      if (['arrowup','arrowdown','arrowleft','arrowright',' '].indexOf(k) !== -1) {
+        e.preventDefault();
+      }
+      keys[k] = true;
+    });
+    window.addEventListener('keyup', function (e) { keys[e.key.toLowerCase()] = false; });
+
+    // ---------- ⑦ 渲染循环 ----------
+    const clock = new THREE.Clock();
+    const forward = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const moveDir = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.05); // 限幅，避免切标签页后跳变
+
+      // 收集物始终悬浮自转（即使未开始，画面也有生命力）
+      const elapsed = clock.elapsedTime;
+      pickups.forEach(function (item, idx) {
+        item.rotation.y += delta * 1.4;
+        item.rotation.x += delta * 0.7;
+        item.position.y = 0.85 + Math.sin(elapsed * 2 + idx) * 0.18;
+      });
+
+      if (gameState === STATE.PLAYING) {
+        // 计时
+        timeLeft -= delta;
+        if (timeLeft <= 0) { timeLeft = 0; updateHud(); endGame(false); }
+
+        // 以相机朝向为基准计算移动方向（拖拽旋转视角后依然直观）
+        camera.getWorldDirection(forward);
+        forward.y = 0; forward.normalize();
+        right.crossVectors(forward, camera.up).normalize();
+        moveDir.set(0, 0, 0);
+        if (keys['w'] || keys['arrowup'])    moveDir.add(forward);
+        if (keys['s'] || keys['arrowdown'])  moveDir.sub(forward);
+        if (keys['d'] || keys['arrowright']) moveDir.add(right);
+        if (keys['a'] || keys['arrowleft'])  moveDir.sub(right);
+        if (moveDir.lengthSq() > 0) {
+          moveDir.normalize();
+          velocity.addScaledVector(moveDir, CONFIG.playerSpeed);
+        }
+        // 限速 + 摩擦
+        if (velocity.length() > CONFIG.playerMaxSpeed) {
+          velocity.setLength(CONFIG.playerMaxSpeed);
+        }
+        velocity.multiplyScalar(Math.pow(CONFIG.friction, delta * 60));
+        player.position.x += velocity.x;
+        player.position.z += velocity.z;
+
+        // 边界约束（不穿墙）
+        const limit = half - CONFIG.playerRadius - wallThickness / 2;
+        player.position.x = Math.max(-limit, Math.min(limit, player.position.x));
+        player.position.z = Math.max(-limit, Math.min(limit, player.position.z));
+        playerMarker.position.x = player.position.x;
+        playerMarker.position.z = player.position.z;
+
+        // 球体滚动视觉：按位移绕垂直于运动方向的轴旋转
+        player.rotation.z -= velocity.x / CONFIG.playerRadius;
+        player.rotation.x += velocity.z / CONFIG.playerRadius;
+
+        // 收集判定
+        pickups.forEach(function (item) {
+          if (item.visible &&
+              Math.hypot(player.position.x - item.position.x,
+                         player.position.z - item.position.z) < CONFIG.pickupRadius) {
+            score++;
+            spawnPickup(item);
+            updateHud();
+            if (score >= CONFIG.targetScore) endGame(true);
+          }
+        });
+        updateHud();
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', function () {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    resetGame();
+    animate();
+  </script>
+</body>
+</html>
